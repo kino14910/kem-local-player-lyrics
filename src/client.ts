@@ -1,64 +1,55 @@
-import type { Component } from 'svelte'
-import ExampleFooter from './ExampleFooter.svelte'
-import ExamplePage from './ExamplePage.svelte'
-import Icon from './Icon.svelte'
-import { count, decrement, increment, readCount, reset } from './example-store.ts'
-import { pluginId, pluginLabel } from './manifest.ts'
-import { useDesktop, type DesktopContext } from './sdk/desktop.ts'
-import type { RuntimeSnapshot } from './shared/protocol.ts'
+import type {
+  LibrarySourceApi,
+  LyricsService,
+  PlayerApi,
+} from '@kem/plugin-api';
+import LyricsIcon from './LyricsIcon.svelte';
+import LyricsPage from './LyricsPage.svelte';
+import LyricsFooter from './LyricsFooter.svelte';
+import { activateLyricsPlugin, type LyricsPluginRuntime } from './plugin.ts';
+import { openDesktopCaption } from './desktop-caption.ts';
+import { clearLyricsRuntime, setLyricsRuntime } from './runtime.ts';
 
-/** Every page, footer and sidebar contribution receives the Host snapshot. */
-type Contribution = Component<{ snapshot: RuntimeSnapshot | null }>
-
-interface ClientContext extends DesktopContext {
-  provide(name: string, value: unknown): unknown
+interface ClientContext {
+  effect(setup: () => unknown): unknown;
+  player: PlayerApi;
+  lyrics: LyricsService;
+  librarySource: LibrarySourceApi;
   navRail: {
-    add(item: {
-      id: string
-      label: string
-      icon?: Component
-      placement?: 'main' | 'footer'
-      panelId?: string
-      view?: Contribution
-    }): () => Promise<void>
-  }
+    add(item: { id: string; label: string; icon?: unknown; view: unknown }): () => Promise<void>;
+  };
   surfaces: {
-    register(name: 'footer' | 'sidebar', id: string, component: Contribution): () => Promise<void>
-  }
+    register(name: 'footer', id: string, component: unknown): () => Promise<void>;
+  };
 }
 
 export default {
-  inject: ['navRail', 'surfaces'],
-  async apply(ctx: ClientContext) {
-    ctx.navRail.add({ id: pluginId, label: pluginLabel, icon: Icon, view: ExamplePage })
-    ctx.surfaces.register('footer', pluginId, ExampleFooter)
+  // KEM loads this plugin only while `local-player` is enabled and all three
+  // services are provided; unloading the player unloads this plugin first.
+  inject: ['navRail', 'surfaces', 'player', 'lyrics', 'librarySource'],
 
-    // Other client plugins can inject `exampleCounter` and subscribe.
-    ctx.provide('exampleCounter', {
-      apiVersion: 1,
-      get: readCount,
-      subscribe: (listener: (value: number) => void) => count.subscribe(listener),
-    })
+  apply(ctx: ClientContext) {
+    // Own overlay scope: the player no longer writes captions, so exactly one
+    // desktop lyric line is visible at a time.
+    const caption = openDesktopCaption();
+    const runtime: LyricsPluginRuntime = activateLyricsPlugin(ctx, {
+      caption: caption ? (text) => caption.set(text) : undefined,
+    });
+    setLyricsRuntime(runtime);
 
-    // A cached ESM module instance is reused, so state must not outlive the Fiber.
-    ctx.effect(() => () => reset())
+    const removeNav = ctx.navRail.add({
+      id: 'local-lyrics',
+      label: '歌词',
+      icon: LyricsIcon,
+      view: LyricsPage,
+    });
+    const removeFooter = ctx.surfaces.register('footer', 'local-lyrics', LyricsFooter);
 
-    const desktop = await useDesktop(ctx, (action) => {
-      if (action === 'increment') increment()
-      if (action === 'decrement') decrement()
-      if (action === 'reset') reset()
-    })
-    await desktop.menu([
-      { id: 'increment', label: '加一' },
-      { id: 'decrement', label: '减一' },
-      { id: 'reset', label: '重置' },
-    ])
-
-    const updateCaption = () => {
-      // The desktop scope may close while a caption update is in flight.
-      void desktop.caption(`${pluginLabel} · ${readCount()}`).catch(() => {})
-    }
-    const unsubscribe = count.subscribe(updateCaption)
-    ctx.effect(() => () => unsubscribe())
+    ctx.effect(() => async () => {
+      await Promise.all([removeNav(), removeFooter()]);
+      clearLyricsRuntime(runtime);
+      caption?.set(null);
+      await caption?.close();
+    });
   },
-}
+};

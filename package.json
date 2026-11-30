@@ -1,8 +1,8 @@
 {
-	"name": "kem-svelte-plugin-template",
-	"version": "0.2.0",
+	"name": "kem-local-player-lyrics",
+	"version": "0.1.0",
 	"private": true,
-	"description": "使用 Svelte 5 编写的 KEM 客户端插件模板",
+	"description": "KEM 独立歌词插件：LRC / SYLT / USLT 解析、歌词同步与桌面歌词",
 	"type": "module",
 	"packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0",
 	"files": [
@@ -10,27 +10,41 @@
 		"host.mjs"
 	],
 	"kem": {
-		"id": "example-counter",
+		"id": "local-lyrics",
 		"apiVersion": 1,
-		"title": "计数器",
-		"description": "演示导航页、底栏、托盘、浮窗、设置与共享状态的 KEM 客户端插件",
-		"category": "development",
-		"tags": ["counter", "svelte", "demo", "example"],
+		"title": "本地歌词",
+		"description": "为本地播放器提供 LRC / SYLT / USLT 歌词与桌面歌词",
+		"category": "media",
+		"host": "./host.mjs",
+		"tags": [
+			"lyrics",
+			"music",
+			"lrc",
+			"subtitle"
+		],
 		"client": {
 			"root": "./dist",
 			"entry": "./client.js",
-			"label": "计数器"
+			"label": "歌词",
+			"requires": [
+				"local-player"
+			]
 		},
-		"host": "./host.mjs",
 		"configuration": {
-			"example-counter.step": {
+			"local-lyrics.offsetSeconds": {
 				"type": "number",
-				"default": 1,
-				"minimum": 1,
-				"maximum": 10,
-				"step": 1,
-				"title": "步长",
-				"description": "「加」和「减」每次变化的数量"
+				"default": 0,
+				"minimum": -30,
+				"maximum": 30,
+				"step": 0.1,
+				"title": "歌词偏移（秒）",
+				"description": "正值让歌词延后，负值让歌词提前"
+			},
+			"local-lyrics.desktopCaption": {
+				"type": "boolean",
+				"default": true,
+				"title": "桌面歌词",
+				"description": "在桌面浮窗中显示当前歌词行"
 			}
 		}
 	},
@@ -39,13 +53,20 @@
 		"build": "vite build",
 		"prepack": "pnpm run build",
 		"check": "svelte-check --tsconfig ./tsconfig.json",
-		"test": "pnpm run build && node --conditions=browser --test tests/*.test.mjs",
-		"scaffold": "node scripts/scaffold.mjs"
+		"test": "pnpm run build && node --conditions=browser --test tests/*.test.mjs"
+	},
+	"dependencies": {
+		"music-metadata": "^13.0.1"
 	},
 	"devDependencies": {
+		"@deepseek-ai/cordis": "4.1.0",
+		"@kem/plugin-api": "workspace:*",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@tailwindcss/vite": "^4.3.5",
+		"@types/node": "^26.6.11",
 		"svelte": "^5.58.0",
 		"svelte-check": "^4.7.8",
+		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3",
 		"vite": "^8.3.8"
 	}
