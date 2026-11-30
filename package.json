@@ -1,0 +1,52 @@
+{
+	"name": "kem-svelte-plugin-template",
+	"version": "0.2.0",
+	"private": true,
+	"description": "使用 Svelte 5 编写的 KEM 客户端插件模板",
+	"type": "module",
+	"packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0",
+	"files": [
+		"dist/",
+		"host.mjs"
+	],
+	"kem": {
+		"id": "example-counter",
+		"apiVersion": 1,
+		"title": "计数器",
+		"description": "演示导航页、底栏、托盘、浮窗、设置与共享状态的 KEM 客户端插件",
+		"category": "development",
+		"tags": ["counter", "svelte", "demo", "example"],
+		"client": {
+			"root": "./dist",
+			"entry": "./client.js",
+			"label": "计数器"
+		},
+		"host": "./host.mjs",
+		"configuration": {
+			"example-counter.step": {
+				"type": "number",
+				"default": 1,
+				"minimum": 1,
+				"maximum": 10,
+				"step": 1,
+				"title": "步长",
+				"description": "「加」和「减」每次变化的数量"
+			}
+		}
+	},
+	"scripts": {
+		"dev": "vite build --watch",
+		"build": "vite build",
+		"prepack": "pnpm run build",
+		"check": "svelte-check --tsconfig ./tsconfig.json",
+		"test": "pnpm run build && node --conditions=browser --test tests/*.test.mjs",
+		"scaffold": "node scripts/scaffold.mjs"
+	},
+	"devDependencies": {
+		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"svelte": "^5.58.0",
+		"svelte-check": "^4.7.8",
+		"typescript": "^6.0.3",
+		"vite": "^8.3.8"
+	}
+}
