@@ -91,6 +91,44 @@ export function activeText(document: LyricsDocument | null, frame: LyricFrame): 
   return text ? text : null;
 }
 
+export interface CaptionPair {
+  /** Text of the active line. */
+  readonly current: string;
+  /** Text paired with it, or `null` when only one line is displayable. */
+  readonly adjacent: string | null;
+  /** Whether `adjacent` is the next line (`true`) or the previous one (`false`). */
+  readonly adjacentIsNext: boolean;
+}
+
+/**
+ * Two-line caption pair for the active frame.
+ *
+ * The next line is used when it carries text. On the last line the previous
+ * pair is kept instead of showing an empty row, repeating the current line or
+ * wrapping to the first line. A line without text (instrumental gap) counts as
+ * absent so the overlay never shows a blank second row.
+ */
+export function captionPair(
+  document: LyricsDocument | null,
+  frame: LyricFrame,
+): CaptionPair | null {
+  if (!document?.timed || frame.index < 0) return null;
+  const lines = document.lines;
+  const current = lines[frame.index]?.text?.trim();
+  if (!current) return null;
+
+  const next = lines[frame.index + 1]?.text?.trim();
+  if (next && next !== current)
+    return { current, adjacent: next, adjacentIsNext: true };
+  if (frame.index + 1 < lines.length)
+    return { current, adjacent: null, adjacentIsNext: true };
+
+  const previous = frame.index > 0 ? lines[frame.index - 1]?.text?.trim() : '';
+  if (previous && previous !== current)
+    return { current, adjacent: previous, adjacentIsNext: false };
+  return { current, adjacent: null, adjacentIsNext: true };
+}
+
 /** Seek target for a line, clamped into the track by the caller. */
 export function lineStart(
   document: LyricsDocument,

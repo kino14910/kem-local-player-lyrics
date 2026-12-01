@@ -35,7 +35,8 @@ export function parseLrc(source: string): LyricsDocument | null {
 
     const offset = OFFSET.exec(line);
     if (offset) {
-      offsetSeconds = -Number(offset[1]) / 1000;
+      const parsed = -Number(offset[1]) / 1000;
+      if (Number.isFinite(parsed)) offsetSeconds = parsed;
       continue;
     }
 
@@ -52,7 +53,7 @@ export function parseLrc(source: string): LyricsDocument | null {
       continue;
     }
 
-    if (META.test(line)) continue;
+    if (META.test(line) || plain.length >= MAX_LINES) continue;
     plain.push(line);
   }
 

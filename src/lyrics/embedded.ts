@@ -12,6 +12,7 @@ import type {
 export const MAX_AUDIO_METADATA_BYTES = 4 * 1024 * 1024;
 const CHUNK_BYTES = 64 * 1024;
 const MAX_MEMO = 32;
+const MAX_LINES = 20_000;
 
 export interface EmbeddedLyrics {
   readonly sylt: LyricsDocument | null;
@@ -48,7 +49,7 @@ export function createEmbeddedLyricsReader(librarySource: LibrarySourceApi): Emb
       const pending = memo.get(handle.id);
       if (pending) return pending;
       const task = readOnce(librarySource, handle).catch((error: unknown) => {
-        memo.delete(handle.id);
+        if (memo.get(handle.id) === task) memo.delete(handle.id);
         throw error;
       });
       memo.set(handle.id, task);
@@ -113,7 +114,7 @@ export function syltDocument(lyrics: readonly ILyricsTag[] | undefined): LyricsD
     return {
       version: 1,
       timed: true,
-      lines: entries.map((entry, index) => {
+      lines: entries.slice(0, MAX_LINES).map((entry, index) => {
         const end = entries[index + 1]?.at;
         return {
           at: entry.at,
@@ -143,7 +144,7 @@ export function usltDocument(lyrics: readonly ILyricsTag[] | undefined): LyricsD
     let end = rows.length;
     while (start < end && !rows[start]) start += 1;
     while (end > start && !rows[end - 1]) end -= 1;
-    const lines = rows.slice(start, end);
+    const lines = rows.slice(start, Math.min(end, start + MAX_LINES));
     if (!lines.length) continue;
     return {
       version: 1,

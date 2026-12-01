@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createLyricsController } from '../src/controller.ts';
+import { createLyricsController, DEFAULT_LYRICS_SETTINGS } from '../src/controller.ts';
+
+const settings = (overrides = {}) => ({ ...DEFAULT_LYRICS_SETTINGS, ...overrides });
 
 const sample = (text = 'line') => ({
   version: 1,
@@ -9,24 +11,39 @@ const sample = (text = 'line') => ({
   lines: [{ at: 0, text }, { at: 5, text: 'later' }],
 });
 
+const threeLines = () => ({
+  version: 1,
+  timed: true,
+  offsetSeconds: 0,
+  lines: [
+    { at: 0, text: 'first' },
+    { at: 5, text: 'middle' },
+    { at: 10, text: 'last' },
+  ],
+});
+
 function track(id) {
   return { id, title: id, artist: '', album: '', duration: 30, source: { id: `audio:${id}`, kind: 'audio' } };
 }
 
 function makePlayer() {
   let current = track('one');
+  let position = 1;
   const seeks = [];
   return {
     seeks,
     setCurrent(value) {
       current = value;
     },
+    setPosition(value) {
+      position = value;
+    },
     async getClock() {
       return {
         sessionId: 's',
         trackId: current?.id ?? null,
         state: 'playing',
-        positionSeconds: 1,
+        positionSeconds: position,
         anchorMonotonicMs: 0,
         rate: 1,
       };
@@ -56,6 +73,15 @@ function makeLyrics(initial = sample()) {
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function withCaption(player, lyrics) {
+  const captions = [];
+  const controller = createLyricsController(player, lyrics, {
+    tickMs: 10_000,
+    caption: (content) => captions.push(content),
+  });
+  return { controller, captions };
+}
 
 test('reload resolves the current track and ticks from the player clock', async () => {
   const player = makePlayer();
@@ -131,18 +157,133 @@ test('settings control the desktop caption and user offset moves the frame', asy
   });
   await controller.reload();
 
-  controller.updateSettings({ offsetSeconds: 0, desktopCaption: false });
+  controller.setDesktopCaption(false);
   assert.equal(captions.at(-1), null);
-  controller.updateSettings({ offsetSeconds: 0, desktopCaption: true });
+  controller.setDesktopCaption(true);
   assert.equal(captions.at(-1), 'line');
 
-  controller.updateSettings({ offsetSeconds: -6, desktopCaption: true });
+  controller.updateSettings(settings({ offsetSeconds: -6 }));
   assert.equal(controller.getState().frame.index, 1, 'a user offset immediately moves the active line');
   assert.equal(captions.at(-1), 'later');
-  controller.updateSettings({ offsetSeconds: -1, desktopCaption: true });
+  controller.updateSettings(settings({ offsetSeconds: -1 }));
   await controller.seekToLine(1);
   assert.deepEqual(player.seeks, [4], 'seek targets include both document and user offsets');
   controller.dispose();
+});
+
+test('single mode keeps the original one-line caption', async (t) => {
+  const { controller, captions } = withCaption(makePlayer(), makeLyrics());
+  t.after(controller.dispose);
+  await controller.reload();
+  assert.equal(captions.at(-1), 'line');
+});
+
+test('single mode honors left and right alignment', async (t) => {
+  const { controller, captions } = withCaption(makePlayer(), makeLyrics());
+  t.after(controller.dispose);
+  await controller.reload();
+  controller.updateSettings(settings({ captionLayout: 'left' }));
+  assert.deepEqual(captions.at(-1), {
+    dual: false,
+    layout: 'left',
+    lines: [{ text: 'line' }],
+  });
+  controller.updateSettings(settings({ captionLayout: 'split' }));
+  assert.equal(captions.at(-1), 'line');
+});
+
+test('dual mode pairs the current line with the next one', async (t) => {
+  const player = makePlayer();
+  const { controller, captions } = withCaption(player, makeLyrics(threeLines()));
+  t.after(controller.dispose);
+  await controller.reload();
+
+  controller.updateSettings(settings({ lineMode: 'dual' }));
+  assert.deepEqual(captions.at(-1), {
+    dual: true,
+    layout: 'center',
+    lines: [{ text: 'first' }, { text: 'middle', dim: true, smaller: true }],
+  });
+
+  player.setPosition(6);
+  await controller.refreshClock();
+  assert.deepEqual(captions.at(-1), {
+    dual: true,
+    layout: 'center',
+    lines: [{ text: 'middle' }, { text: 'last', dim: true, smaller: true }],
+  });
+
+  // The last line keeps the previous pair instead of leaving an empty row,
+  // repeating the current line or looping back to the first line.
+  player.setPosition(11);
+  await controller.refreshClock();
+  assert.deepEqual(captions.at(-1), {
+    dual: true,
+    layout: 'center',
+    lines: [
+      { text: 'middle', dim: true, smaller: true },
+      { text: 'last' },
+    ],
+  });
+});
+
+test('dual mode layout and next-line styles apply immediately', async (t) => {
+  const { controller, captions } = withCaption(makePlayer(), makeLyrics(threeLines()));
+  t.after(controller.dispose);
+  await controller.reload();
+
+  controller.updateSettings(settings({ lineMode: 'dual', captionLayout: 'split' }));
+  assert.deepEqual(captions.at(-1), {
+    dual: true,
+    layout: 'split',
+    lines: [{ text: 'first' }, { text: 'middle', dim: true, smaller: true }],
+  });
+
+  controller.updateSettings(settings({
+    lineMode: 'dual',
+    captionLayout: 'left',
+    dimNextLine: false,
+    shrinkNextLine: false,
+  }));
+  assert.deepEqual(captions.at(-1), {
+    dual: true,
+    layout: 'left',
+    lines: [{ text: 'first' }, { text: 'middle' }],
+  });
+
+  controller.updateSettings(settings({ lineMode: 'single' }));
+  assert.equal(captions.at(-1), 'first');
+});
+
+test('dual mode shows the track title when the song has no lyrics', async (t) => {
+  const lyrics = makeLyrics();
+  lyrics.setResolver(async () => null);
+  const { controller, captions } = withCaption(makePlayer(), lyrics);
+  t.after(controller.dispose);
+  await controller.reload();
+  assert.equal(controller.getState().status, 'empty');
+
+  controller.updateSettings(settings({ lineMode: 'dual', captionLayout: 'right' }));
+  assert.deepEqual(captions.at(-1), {
+    dual: true,
+    layout: 'right',
+    lines: [{ text: 'one' }],
+  });
+});
+
+test('dual mode shows a single row for a one-line document', async (t) => {
+  const { controller, captions } = withCaption(
+    makePlayer(),
+    makeLyrics({ version: 1, timed: true, offsetSeconds: 0, lines: [{ at: 0, text: 'only' }] }),
+  );
+  t.after(controller.dispose);
+  controller.updateSettings(settings({ lineMode: 'dual' }));
+  await controller.reload();
+  assert.deepEqual(captions.at(-1), {
+    dual: true,
+    layout: 'center',
+    lines: [{ text: 'only' }],
+  });
 });
 
 test('NOT_FOUND clears the track and other failures surface as errors', async () => {
@@ -179,4 +320,30 @@ test('dispose stops ticks and drops listeners', async () => {
   assert.equal(notifications, seen);
   assert.equal(captions.at(-1), null);
   assert.doesNotThrow(() => controller.dispose());
+});
+
+test('a repeat event for the current track does not invalidate its pending document', async (t) => {
+  const player = makePlayer();
+  const lyrics = makeLyrics();
+  let resolve;
+  lyrics.setResolver(() => new Promise((answer) => { resolve = answer; }));
+  const controller = createLyricsController(player, lyrics, { tickMs: 10_000 });
+  t.after(controller.dispose);
+  const request = controller.reload();
+  await flush();
+  controller.trackChanged({ ...track('one'), title: 'updated title' });
+  resolve(sample());
+  await request;
+  assert.equal(controller.getState().status, 'ready');
+  assert.equal(controller.getState().track.title, 'updated title');
+  assert.deepEqual(lyrics.calls, ['one']);
+});
+
+test('the offset updates the active line immediately with desktop captions disabled', async (t) => {
+  const controller = createLyricsController(makePlayer(), makeLyrics(), { tickMs: 10_000 });
+  t.after(controller.dispose);
+  await controller.reload();
+  controller.setDesktopCaption(false);
+  controller.updateOffset(-6);
+  assert.equal(controller.getState().frame.index, 1);
 });

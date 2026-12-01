@@ -62,7 +62,8 @@ export function createLrcProvider(librarySource: LibrarySourceApi): LyricsProvid
     timeoutMs: 2_000,
     async get({ lyricsSource }) {
       if (!lyricsSource) return null;
-      return parseLrc(await readText(librarySource, lyricsSource));
+      const text = await readText(librarySource, lyricsSource);
+      return text === null ? null : parseLrc(text);
     },
   };
 }
@@ -77,11 +78,12 @@ export async function readText(
   librarySource: LibrarySourceApi,
   handle: TrackSourceHandle,
   limit = MAX_LRC_BYTES,
-): Promise<string> {
+): Promise<string | null> {
   const reader = await librarySource.open(handle);
   try {
     const size = await reader.size();
-    const end = Math.min(size, limit);
+    if (size > limit) return null;
+    const end = size;
     const chunks: Uint8Array[] = [];
     let offset = 0;
     while (offset < end) {

@@ -68,3 +68,10 @@ test('caps pathological line counts', () => {
   const doc = parseLrc(rows.join('\n'));
   assert.equal(doc.lines.length, 20_000);
 });
+
+test('caps untimed lyrics and ignores a nonfinite document offset', () => {
+  assert.equal(parseLrc('text\n'.repeat(20_001)).lines.length, 20_000);
+  const document = parseLrc(`[offset:${'9'.repeat(400)}]\n[00:01]valid lyric`);
+  assert.equal(document.offsetSeconds, 0);
+  assert.equal(document.lines[0].text, 'valid lyric');
+});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Context } from '@deepseek-ai/cordis';
 import { createHostFixture, makeTrack } from './host-fixture.mjs';
-import { activateLyricsPlugin } from '../src/plugin.ts';
+import { activateLyricsPlugin, registerLocalProviders } from '../src/plugin.ts';
 import { LRC_PROVIDER_ID, SYLT_PROVIDER_ID, USLT_PROVIDER_ID } from '../src/lyrics/providers.ts';
 
 const LRC = '[00:00.50]first line\n[00:02.00]second line';
@@ -50,26 +50,26 @@ test('the lyrics plugin injects all services, registers providers and cleans up'
   });
 
   const captions = [];
-  let runtime;
+  let controller;
   let cleaned = false;
   consumerFiber = ctx.plugin({
     name: 'local-lyrics',
     inject: ['player', 'lyrics', 'librarySource'],
     apply(ctx) {
-      runtime = activateLyricsPlugin(ctx, {
+      controller = activateLyricsPlugin(ctx, {
         caption: (text) => captions.push(text),
         tickMs: 10_000,
       });
+      registerLocalProviders(ctx, ctx.lyrics, controller);
       ctx.effect(() => () => {
         cleaned = true;
-        runtime.dispose();
       });
     },
   });
   await consumerFiber.await();
 
   assert.equal(
-    await waitFor(() => runtime.controller.getState().status === 'ready'),
+    await waitFor(() => controller.getState().status === 'ready'),
     true,
     'the initially selected track is loaded on activation',
   );
@@ -93,9 +93,9 @@ test('the lyrics plugin injects all services, registers providers and cleans up'
   assert.deepEqual(ids, ['lyrics-sidecar:one']);
   assert.ok([LRC_PROVIDER_ID, SYLT_PROVIDER_ID, USLT_PROVIDER_ID].every((id) => typeof id === 'string'));
 
-  assert.equal(runtime.controller.getState().document.lines.length, 2);
+  assert.equal(controller.getState().document.lines.length, 2);
   await player.seek({ seconds: 0.75 });
-  await runtime.controller.refreshClock();
+  await controller.refreshClock();
   assert.equal(captions.at(-1), 'first line', 'the desktop caption receives the active line');
 
   await consumerFiber.dispose();
@@ -141,10 +141,9 @@ test('a dependent plugin unloads with the player services', async (t) => {
     name: 'local-lyrics',
     inject: ['player', 'lyrics', 'librarySource'],
     apply(host) {
-      const runtime = activateLyricsPlugin(host, { tickMs: 10_000 });
+      activateLyricsPlugin(host, { tickMs: 10_000 });
       host.effect(() => () => {
         cleaned = true;
-        runtime.dispose();
       });
     },
   });
