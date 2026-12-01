@@ -1,6 +1,6 @@
 # local-lyrics 独立插件
 
-本仓库是独立的 KEM 客户端插件（`kem.id: local-lyrics`），负责歌词解析、Provider 注册、同步、歌词页面和桌面 Caption。它只通过公开 API 访问 `local-player`，不导入播放器的 `src/core`、Store 或内部 Track。
+本仓库是独立的 KEM 客户端插件（`kem.id: local-lyrics`），负责歌词解析、Provider 注册、同步和桌面 Caption。它通过 Cordis 公开服务访问播放和歌词能力。
 
 ## 1. 目录与依赖
 
@@ -10,52 +10,23 @@ kem-local-player-lyrics/
 ├── host.mjs                 # KEM API v1 必需的 Host 入口；本插件无 Host 业务
 ├── vite.config.ts           # 独立 ESM 客户端构建
 ├── src/
-│   ├── client.ts            # inject、NavRail、footer、桌面 Caption
+│   ├── client.ts            # inject、Footer 按钮、桌面 Caption
 │   ├── plugin.ts            # Provider 注册和插件运行时
 │   ├── controller.ts        # 歌词加载、竞争保护和同步状态
 │   ├── sync.ts              # PlaybackClock 推算与当前行/逐字定位
 │   ├── settings.ts          # KEM 配置读取
-│   ├── runtime.ts           # 页面到插件运行时的单例引用
-│   ├── LyricsPage.svelte     # 滚动、高亮、点击跳转和错误状态
-│   ├── LyricsFooter.svelte   # 常驻当前歌词
+│   ├── desktop-caption.ts   # 桌面 Caption 句柄与写入队列
+│   ├── desktop-lyrics.ts     # 桌面歌词开关状态
 │   └── lyrics/              # LRC、内嵌歌词、Provider 和授权读取
-├── packages/plugin-api/      # 公开类型契约（与 kem-local-player 同步）
+├── vendor/                  # 公开 SDK 类型包
 ├── examples/minimal-client.ts
 ├── docs/local-lyrics.md
 └── tests/
 ```
 
-```text
-KEM / Cordis
-  └─ local-player  ── provides ──> player, lyrics, librarySource
-        ▲                                │ inject
-        └── requires: local-player ── local-lyrics
-```
+安装独立于播放插件 ID。manifest 声明 `local-lyrics` 客户端入口，服务依赖由客户端声明。`player` 和 `lyrics` 都可用时激活。缺少 `librarySource` 时仍可消费其他 Provider。缺少 `footerActions` 时仍可使用设置和托盘。两个可选服务分别由 `ctx.inject()` 子作用域管理，服务卸载时撤销对应贡献，服务提供或替换时重新登记。
 
-加载顺序是播放器先于歌词插件，卸载顺序相反。依赖缺失时，歌词插件保持未激活，不执行 `apply`。
-
-真实 manifest 依赖声明：
-
-```json
-{
-  "kem": {
-    "id": "local-lyrics",
-    "apiVersion": 1,
-    "host": "./host.mjs",
-    "client": {
-      "root": "./dist",
-      "entry": "./client.js",
-      "requires": ["local-player"]
-    }
-  }
-}
-```
-
-### 与播放器仓库的关系
-
-`packages/plugin-api` 是 `@kem/plugin-api` 的本地副本，**只含类型**，编译后被完全擦除（构建产物中不出现该裸导入）。它与 `kem-local-player` 仓库中的同名包保持同步：播放器侧新增或修改公开契约后，需同步更新此副本并重跑本仓库的类型检查与测试。
-
-插件与播放器之间没有源码级依赖，`kem.client.requires: ["local-player"]` 是运行时的插件依赖声明。
+`@kem/plugin-api` 和 `@kem/client-api` 是 type-only SDK。歌词客户端使用 `Pick<ClientServices, ...>` 声明实际需要的 KEM 服务，运行产物由 KEM import map 提供共享 Svelte 运行时，其余客户端代码打入 `dist/`。
 
 ## 2. 构建与安装
 
@@ -74,11 +45,11 @@ pnpm test
 pnpm pack
 ```
 
-在 KEM「插件 → 导入本地插件」中选择生成的 tgz。发布包必须包含 `dist/client.js`、整个 `dist/chunks/` 和 `host.mjs`。`local-player` 必须已安装并启用。
+在 KEM「插件 → 导入本地插件」中选择生成的 tgz。发布包必须包含 `dist/client.js`、整个 `dist/chunks/` 和 `host.mjs`。播放器公开服务就绪后，歌词界面会激活。
 
 ## 3. Provider 与来源优先级
 
-插件在自身 Cordis Fiber 上注册三个 Provider：
+`librarySource` 就绪时，插件在对应的 Cordis 子作用域注册三个 Provider。
 
 | 优先级 | Provider id | 来源 | 行为 |
 | --- | --- | --- | --- |
@@ -103,7 +74,7 @@ const dispose = ctx.lyrics.register(
 
 所有结果统一为公开 `LyricsDocument`，时间单位全部为秒；播放器侧的 `lyrics` 服务会再校验并冻结一次。
 
-- **LRC**：支持 `[mm:ss]`、`[mm:ss.xx]`、`[mm:ss.xxx]`、多时间标签、`[offset:±ms]`、元数据标签、BOM 和 CR/LF/CRLF；时间排序，纯文本使用 `timed: false`。文件上限 512 KiB，分块读取，UTF-8 解码。
+- **LRC**：支持 `[mm:ss]`、`[mm:ss.xx]`、`[mm:ss.xxx]`、多时间标签、`[offset:±ms]`、元数据标签、BOM 和 CR/LF/CRLF；时间排序，纯文本使用 `timed: false`。超过 512 KiB 的文件交给后续 Provider。大小合规时分块读取并以 UTF-8 解码。
 - **SYLT**：仅把 `timeStampFormat === 2` 的毫秒时间转换为秒；跳过 MPEG-frame 时间和空文本。下一行开始时间作为上一行 `end`；每行同时保留一个同文本 `word`，不虚构真实逐字时间。
 - **USLT**：输出 `timed: false`、每行 `at: 0`，禁止 `end` 和 `words`；保留内部空行，去除首尾空行。
 - **内嵌读取**：通过 `librarySource.open(audioHandle)` 分块读取最多 4 MiB 前缀，`finally` 关闭 Reader；SYLT/USLT 共用一次解析和 32 条有界 memo，卸载时清空。
@@ -126,21 +97,31 @@ displayTime = line.at + document.offsetSeconds + userOffsetSeconds
 
 ## 6. UI、桌面歌词与设置
 
-- 播放器自身的 `PlayerFooter` 内部歌词行已移除，由本插件独立的 footer surface 显示当前行。
-- NavRail「歌词」页面提供滚动定位、当前行/逐字高亮、加载中、无歌词、失败重试和点击 seek。
-- 桌面歌词使用 KEM 已有 `kemDesktop.contributions` Caption bridge，每行文字、点击穿透；本插件拥有独立 scope，不占用播放器托盘 scope。
-- `local-lyrics.offsetSeconds`：默认 `0`，范围 ±30 秒。
-- `local-lyrics.desktopCaption`：默认 `true`，保持迁移前始终显示 Caption 的行为。
+- 本插件不在播放器内提供歌词页面或 footer 歌词行，只保留 footer 的桌面歌词开关与桌面 Caption。
+- 桌面歌词使用 `ctx.desktop.openCaption()`，每次激活持有独立的 Caption 句柄。单行模式继续写入纯字符串；双行模式写入 `{ dual: true, layout, lines }` 结构化内容，由 KEM 负责字体、间距、窗口尺寸与悬浮控件。
+- KEM 浮窗提供上一首、播放/暂停、下一首、锁定、设置和关闭控件。显示偏好通过 `caption.onAction()` 回到插件：`line-mode` 与 `layout` 立即更新显示并调用 `ctx.desktop.setSetting` 持久化，`close` 走 `DesktopLyricsApi.setEnabled(false)`；播放命令由 KEM 转发给现有媒体会话，不重复实现播放逻辑。锁定与窗口位置属于宿主浮窗状态，不写入插件设置。
+- 双行歌词取当前行与下一句；最后一行没有下一句时保留上一对（上一句 + 当前句），不显示空行、不重复当前句，也不循环回第一句。下一句为空文本时只显示当前行。歌曲没有可用定时歌词时用歌曲名填充，避免歌词区域消失。
+- 布局 `居中 / 左对齐 / 右对齐` 为上下排列；`左右分离` 为当前句在左、辅助行在右。辅助行（下一句或最后一行回退时的上一句）按设置独立降低亮度、缩小字号。布局与样式切换实时写入原生句柄，无需重启。
+- 桌面歌词状态由 `src/desktop-lyrics.ts` 的 `DesktopLyricsApi` 统一管理：`isAvailable / getEnabled / setEnabled / toggle / onEnabledChange / onStateChange`。Footer 按钮、设置页开关和托盘复选框都是它的投影，不各自保存状态。
+- Footer 按钮通过播放器公开的 `ctx.footerActions.register({ id, icon, label, onClick, pressed, visible })` 注入；不修改播放器源码，也不访问其内部 Store。
+- 托盘项通过 `ctx.tray.registerItem({ id, label, type: 'checkbox', checked, onSelect, visible })` 贡献，状态变化用 `ctx.tray.updateItem` 推送；点击回到 `toggle()`。
+- 设置页通过 `ctx.settingBindings.bind` 提供实时绑定；manifest 中 `local-lyrics.desktopCaption` 标记 `clientControlled: true`，没有活动绑定时自动隐藏。
+- `local-lyrics.offsetSeconds`：默认 `0`，范围 ±30 秒，仍由设置页直接持久化。
+- `local-lyrics.lineMode`：`单行`（默认）或 `双行`，单行模式完全保留原有显示与行为。
+- `local-lyrics.captionLayout`：`居中`（默认）、`左对齐`、`右对齐`、`左右分离`，仅双行模式生效。
+- `local-lyrics.dimNextLine` / `local-lyrics.shrinkNextLine`：默认 `true`，分别控制辅助行的亮度与字号，可独立关闭。
+- `local-lyrics.desktopCaption`：默认 `true`，继续作为桌面歌词的唯一持久化键；主动开启时先确认当前行（或空内容）可以写入原生句柄，再用 `ctx.desktop.setSetting()` 持久化并更新开关。设置写入失败时清除预显示。
+- 插件激活时通过 `runtimeSnapshot.get()` 恢复持久化开关，并用 `runtimeSnapshot.subscribe()` 同步偏移与显示偏好。桌面歌词可见性仍只由 `DesktopLyricsApi` 写入，快照不覆盖开关状态。
+- 所有入口共享同一个 `setEnabled/toggle` 调用；重复设置相同值不会写文件或触发通知，调用串行化，避免快速点击产生竞争。
+- Caption 创建/加载失败时 Promise 拒绝，`DesktopLyricsApi` 立即把可用性和开关置为失败态，Footer、托盘和设置页不会显示为已启用。
 
-设置由 KEM 设置页持久化，通过常驻 footer 的 contribution snapshot 应用，无需打开歌词页面。
+设置由 KEM 设置页托管。桌面歌词开关走同一个控制器，歌词偏移与双行显示偏好订阅 KEM 快照。
 
 ## 7. 生命周期与资源清理
 
-1. Provider 和播放器事件订阅都绑定到歌词插件 Fiber。
-2. 停用歌词插件：移除导航项、footer，停止控制器定时器，清空 Caption 后关闭独立 scope，注销 Provider，清空内嵌缓存。
-3. 停用播放器：Cordis 先卸载依赖它的歌词插件，再撤销 `librarySource`、`lyrics`、`player`。
-4. 每个 Reader 在 `finally` 或 scope 中关闭；`close()` 幂等，卸载后不接受新操作。
-5. 模块内 runtime 引用只服务本插件的页面，不挂到 `window`/`globalThis`，卸载时清空。
+1. 播放器事件订阅、控制器、快照订阅、贡献和桌面句柄均由一次激活管理。部分注册失败时，已取得的资源都会开始清理。
+2. 文件 Provider 绑定可选 `librarySource`。服务退出时注销 Provider、清空缓存，并关闭已打开的 Reader。若 `open()` 在退出后完成，立即关闭它返回的 Reader。
+3. 播放服务退出时，Cordis 清理歌词客户端的激活。服务恢复后，歌词客户端创建新的控制器和贡献。
 
 ## 8. 测试
 
@@ -155,14 +136,13 @@ pnpm test
 
 `tests/host-fixture.mjs` 提供**契约级替身**：`player`、`lyrics`、`librarySource` 三个服务只按公开契约实现（单调时钟锚点、Provider 优先级与 scope 注销、句柄校验），因此本仓库可以脱离播放器仓库独立验证。
 
-测试覆盖 LRC、SYLT、USLT、授权读取、Provider 优先级、时钟与 offset、快速切歌、设置、依赖缺失、真实 Cordis 注入与卸载、构建入口、NavRail/footer/Caption 清理及资源边界。
+测试覆盖 LRC、SYLT、USLT、授权读取、Provider 优先级、时钟与 offset、快速切歌、设置、依赖缺失、真实 Cordis 注入与卸载、构建入口、Footer 按钮/Caption 清理及资源边界。
 
 ## 9. 当前边界
 
 - 增强型 LRC 的逐字时间尚未拆成 `words`；标准 LRC 和多时间标签已支持。
-- 桌面能力是 KEM 当前的单行 Caption，不是新建多行桌面歌词窗口。
+- 双行桌面歌词依赖 KEM Caption 的结构化内容扩展（1–2 行、布局与行样式提示）；旧版 KEM 只接受单行字符串，会拒绝双行内容。
 - 没有来源选择 UI、在线歌词搜索或自动歌词下载。
 - LRC 固定按 UTF-8 读取，不猜测旧代码页；SYLT/USLT 编码由现有 `music-metadata` 处理。
 - Provider 超时不能强制终止底层 Promise；查询采用 generation 丢弃旧结果。
-- `packages/plugin-api` 是手工同步的副本，播放器侧契约变更不会自动传播到这里。
 - 没有修改 KEM 内核、插件依赖机制或播放器音频引擎。
