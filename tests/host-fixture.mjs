@@ -15,6 +15,8 @@
  * - a source handle only addresses `(audio|lyrics-sidecar):<trackId>`.
  */
 
+import { Service } from '@deepseek-ai/cordis';
+
 /** Rejection with the public `PluginApiError` shape (`code` + `retryable`). */
 export class FakeServiceError extends Error {
   constructor(code, message) {
@@ -385,4 +387,99 @@ export function createHostFixture({ tracks = [], sidecars = {}, audio = {} } = {
   const librarySource = createFakeLibrarySource(blobs);
   const lyrics = createFakeLyrics(player.api);
   return { player: player.api, lyrics: lyrics.api, librarySource: librarySource.api };
+}
+/** Client-side KEM services, modeled at the contribution boundary. */
+export function createClientHostFixture({ rejectBinding = false, initialEnabled = true } = {}) {
+  const entries = { nav: null, footer: null, tray: null, binding: null };
+  const captions = [];
+  const saved = [];
+  let opened = 0;
+  let closed = 0;
+  let snapshot = null;
+  const snapshots = new Set();
+  const captionActions = new Set();
+  const setSnapshot = (offset = 0, overrides = {}) => {
+    snapshot = { plugins: [{ id: 'local-lyrics', settings: {
+      'local-lyrics.offsetSeconds': offset,
+      'local-lyrics.desktopCaption': initialEnabled,
+      'local-lyrics.lineMode': '单行',
+      'local-lyrics.captionLayout': '居中',
+      'local-lyrics.dimNextLine': true,
+      'local-lyrics.shrinkNextLine': true,
+      ...overrides,
+    } }] };
+    for (const listener of snapshots) listener(snapshot);
+  };
+  setSnapshot();
+  function register(ctx, key, item) {
+    entries[key] = item;
+    return ctx.effect(() => () => { entries[key] = null; });
+  }
+  return {
+    entries, captions, saved, setSnapshot,
+    get opened() { return opened; },
+    get closed() { return closed; },
+    get subscriptions() { return snapshots.size; },
+    get captionListeners() { return captionActions.size; },
+    emitCaptionAction(action) {
+      for (const listener of [...captionActions]) listener(action);
+    },
+    services: {
+      navRail: { add(item) { return register(this.ctx, 'nav', item); } },
+      surfaces: { register(_name, _id, component) { return register(this.ctx, 'footer', component); } },
+      tray: {
+        registerItem(item) { return register(this.ctx, 'tray', item); },
+        updateItem: (_id, patch) => Object.assign(entries.tray, patch),
+      },
+      settingBindings: {
+        bind(binding) {
+          if (rejectBinding) throw new Error('binding failed');
+          return register(this.ctx, 'binding', binding);
+        },
+      },
+      runtimeSnapshot: {
+        get: () => snapshot,
+        subscribe(listener) {
+          snapshots.add(listener);
+          listener(snapshot);
+          return () => snapshots.delete(listener);
+        },
+      },
+      desktop: {
+        async openCaption() {
+          opened++;
+          return {
+            async set(text) { captions.push(text); },
+            async close() { closed++; },
+            onAction(listener) {
+              captionActions.add(listener);
+              return () => captionActions.delete(listener);
+            },
+          };
+        },
+        async setSetting(key, value) { saved.push([key, value]); },
+      },
+    },
+  };
+}
+
+export function createFooterActionsFixture() {
+  let current = null;
+  return {
+    get current() { return current; },
+    api: {
+      register(action, { scope }) {
+        current = { ...action };
+        return scope.effect(() => () => { current = null; });
+      },
+      update(_id, patch) { Object.assign(current, patch); },
+    },
+  };
+}
+
+export function provideClientHost(ctx, services) {
+  class HostService extends Service {}
+  for (const [name, methods] of Object.entries(services)) {
+    Object.assign(new HostService(ctx, name), methods);
+  }
 }

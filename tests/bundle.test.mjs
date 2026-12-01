@@ -13,13 +13,13 @@ const shared = new Set([
   'svelte/reactivity',
 ]);
 
-test('declares a real KEM client dependency on local-player', () => {
+test('installs independently of any specific playback plugin ID', () => {
   assert.equal(manifest.kem.id, 'local-lyrics');
   assert.equal(manifest.kem.apiVersion, 1);
   assert.equal(manifest.kem.host, './host.mjs');
-  assert.deepEqual(manifest.kem.client.requires, ['local-player']);
+  assert.equal(manifest.kem.client.requires, undefined);
   assert.ok(manifest.files.includes('dist/') && manifest.files.includes('host.mjs'));
-  assert.equal(manifest.dependencies['music-metadata'], '^13.0.1');
+  assert.deepEqual(manifest.dependencies ?? {}, {});
 });
 
 test('ships one ESM entry with only KEM-shared bare imports', async () => {
@@ -64,10 +64,12 @@ test('ships one ESM entry with only KEM-shared bare imports', async () => {
   await visit(new URL('client.js', root));
   assert.deepEqual(visited, files);
   assert.ok(bare.has('svelte/internal/client'));
-  assert.equal(bare.has('@kem/plugin-api'), false, 'public API types must be erased');
+  for (const name of ['@kem/plugin-api', '@kem/client-api']) {
+    assert.equal(bare.has(name), false, 'public API types must be erased');
+  }
 });
 
 test('never exposes a global service bridge', async () => {
   const client = await readFile(new URL('client.js', root), 'utf8');
-  assert.doesNotMatch(client, /globalThis\.kem|window\.kemLyrics|__KEM_LYRICS/);
+  assert.doesNotMatch(client, /globalThis\.kem|window\.kem(?:Lyrics|Desktop)|__KEM_LYRICS/);
 });
