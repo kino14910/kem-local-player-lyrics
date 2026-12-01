@@ -2,63 +2,118 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openDesktopCaption } from '../src/desktop-caption.ts';
 
-const flush = () => new Promise((resolve) => setImmediate(resolve));
+const flush = () => new Promise(setImmediate);
 
-async function withBridge(t, open) {
+function desktop(open) {
   const events = [];
-  const original = globalThis.window;
-  globalThis.window = {
-    kemDesktop: {
-      contributions: {
-        open,
-        caption: async (scope, text) => events.push(['caption', scope, text]),
-        close: async (scope) => events.push(['close', scope]),
-      },
+  return {
+    events,
+    async openCaption() {
+      await open?.();
+      return {
+        async set(text) { events.push(['caption', text]); },
+        async close() { events.push(['close']); },
+      };
     },
   };
-  t.after(() => {
-    if (original === undefined) delete globalThis.window;
-    else globalThis.window = original;
-  });
-  return events;
 }
 
-test('the caption scope buffers early text and closes exactly once', async (t) => {
+test('coalesces early caption text, clips to the native limit and closes once', async () => {
   let release;
-  const opening = new Promise((resolve) => { release = resolve; });
-  const events = await withBridge(t, () => opening);
-  const caption = openDesktopCaption();
-  assert.ok(caption);
-
+  const sdk = desktop(() => new Promise((resolve) => { release = resolve; }));
+  const caption = openDesktopCaption(sdk);
+  caption.set('stale');
   caption.set('first line');
-  release('lyrics-scope');
   await flush();
-  assert.deepEqual(events, [['caption', 'lyrics-scope', 'first line']]);
-  caption.set(null);
+  release();
+  await flush();
+  assert.deepEqual(sdk.events, [['caption', 'first line']]);
+  await caption.write('x'.repeat(2047) + '🐱');
+  assert.equal(sdk.events.at(-1)[1], 'x'.repeat(2047));
+  await caption.write(null);
   await caption.close();
   await caption.close();
   caption.set('ignored after unload');
-  assert.deepEqual(events.filter(([type]) => type === 'close'), [['close', 'lyrics-scope']]);
-  assert.equal(
-    events.filter(([type]) => type === 'caption').at(-1)[2],
-    null,
-    'a late update cannot reopen the overlay',
-  );
+  assert.deepEqual(sdk.events.slice(-2), [['caption', null], ['close']]);
 });
 
-test('unloading while the native scope is opening closes that scope late', async (t) => {
-  let release;
-  const events = await withBridge(t, () => new Promise((resolve) => { release = resolve; }));
-  const caption = openDesktopCaption();
-  const closing = caption.close();
-  release('late-scope');
-  await closing;
-  assert.deepEqual(events, [['close', 'late-scope']]);
-});
-
-test('a failed native open never produces a usable caption sink', async (t) => {
-  await withBridge(t, async () => { throw new Error('desktop unavailable'); });
-  const caption = openDesktopCaption();
-  caption.set('ignored');
+test('clips structured caption lines to the native limit', async () => {
+  const sdk = desktop();
+  const caption = openDesktopCaption(sdk);
+  const long = 'x'.repeat(2047) + '🐱';
+  await caption.write({
+    layout: 'split',
+    lines: [{ text: 'current' }, { text: long, dim: true }],
+  });
+  const written = sdk.events.at(-1)[1];
+  assert.equal(written.layout, 'split');
+  assert.deepEqual(written.lines[0], { text: 'current' });
+  assert.deepEqual(written.lines[1], { text: 'x'.repeat(2047), dim: true });
   await caption.close();
+});
+
+test('unloading while the native scope is opening closes that scope late', async () => {
+  let release;
+  const sdk = desktop(() => new Promise((resolve) => { release = resolve; }));
+  const caption = openDesktopCaption(sdk);
+  caption.set('ignored');
+  await flush();
+  const closing = caption.close();
+  release();
+  await closing;
+  assert.deepEqual(sdk.events, [['close']]);
+});
+
+test('open failure rejects writes and never exposes an available sink', async () => {
+  const caption = openDesktopCaption(desktop(() => { throw new Error('desktop unavailable'); }));
+  await assert.rejects(caption.write('line'), /desktop unavailable/);
+  assert.equal(caption.isAvailable(), false);
+  await caption.close();
+});
+
+test('native write failure releases the caption handle exactly once', async () => {
+  let closed = 0;
+  const caption = openDesktopCaption({
+    async openCaption() {
+      return {
+        async set() { throw new Error('window failed'); },
+        async close() { closed++; },
+      };
+    },
+  });
+  await assert.rejects(caption.write('first lyric'), /window failed/);
+  assert.equal(caption.isAvailable(), false);
+  await caption.close();
+  assert.equal(closed, 1);
+});
+
+test('overlay actions reach listeners until the sink unloads', async () => {
+  let emit;
+  let stopped = 0;
+  const caption = openDesktopCaption({
+    async openCaption() {
+      return {
+        async set() {},
+        async close() {},
+        onAction(listener) {
+          emit = listener;
+          return () => { stopped++; };
+        },
+      };
+    },
+  });
+  await caption.write('line');
+  const actions = [];
+  const off = caption.onAction((action) => actions.push(action));
+  emit({ type: 'line-mode', dual: true });
+  emit({ type: 'layout', layout: 'split' });
+  assert.deepEqual(actions, [
+    { type: 'line-mode', dual: true },
+    { type: 'layout', layout: 'split' },
+  ]);
+  off();
+  emit({ type: 'close' });
+  assert.equal(actions.length, 2);
+  await caption.close();
+  assert.equal(stopped, 1);
 });

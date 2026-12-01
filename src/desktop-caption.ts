@@ -1,59 +1,147 @@
-/** The caption overlay KEM exposes to client plugins (one line, click-through). */
-interface CaptionBridge {
-  open(): Promise<string>;
-  caption(scope: string, text: string | null): Promise<void>;
-  close(scope: string): Promise<void>;
-}
+import type { CaptionAction, CaptionContent, DesktopApi } from '@kem/client-api';
 
-interface DesktopWindow extends Window {
-  kemDesktop?: { contributions?: CaptionBridge };
-}
+export type CaptionValue = string | CaptionContent;
 
 export interface CaptionSink {
-  /** Replace the overlay text; `null` closes the overlay window. */
-  set(text: string | null): void;
+  set(content: CaptionValue | null): void;
+  write(content: CaptionValue | null): Promise<void>;
   close(): Promise<void>;
+  isAvailable(): boolean;
+  onError(listener: (error: unknown) => void): () => void;
+  /** Preferences chosen from the overlay controls; close requests arrive here too. */
+  onAction(listener: (action: CaptionAction) => void): () => void;
 }
 
-/**
- * Own the desktop lyric overlay through KEM's contribution bridge.
- *
- * This is the same primitive the player used for its track caption; the plugin
- * opens its **own** scope so unloading it can never close the player's tray.
- * Returns `null` outside a KEM renderer.
- */
-export function openDesktopCaption(): CaptionSink | null {
-  if (typeof window === 'undefined') return null;
-  const bridge = (window as DesktopWindow).kemDesktop?.contributions;
-  if (!bridge) return null;
+// This is the native caption bridge's UTF-16 limit. Keep the actual lyric in
+// the controller intact and avoid cutting a surrogate pair in the overlay.
+const MAX_CAPTION_LENGTH = 2048;
 
-  let scope: string | undefined;
+export function openDesktopCaption(desktop: Pick<DesktopApi, 'openCaption'>): CaptionSink {
   let closed = false;
-  let latest: string | null | undefined;
+  let failure: unknown;
+  let pending: CaptionValue | null | undefined;
+  let flushing: Promise<void> | undefined;
+  let closing: Promise<void> | undefined;
+  let stopActions: (() => void) | undefined;
+  const listeners = new Set<(error: unknown) => void>();
+  const actionListeners = new Set<(action: CaptionAction) => void>();
 
-  const opening = bridge
-    .open()
-    .then(async (key) => {
-      if (closed) {
-        await bridge.close(key).catch(() => {});
-        return;
+  const opening = Promise.resolve().then(() => {
+    if (closed) return null;
+    return desktop.openCaption();
+  }).catch((error: unknown) => {
+    fail(error);
+    return null;
+  });
+  void opening.then((caption) => {
+    if (!caption || closed || failure !== undefined) return;
+    // Older hosts may expose a handle without the action channel.
+    stopActions = caption.onAction?.((action) => {
+      if (closed || failure !== undefined) return;
+      for (const listener of [...actionListeners]) {
+        try {
+          listener(action);
+        } catch (error) {
+          console.error(error);
+        }
       }
-      scope = key;
-      if (latest !== undefined) await bridge.caption(key, latest).catch(() => {});
-    })
-    .catch(() => {});
+    });
+  });
+
+  function closeNative() {
+    closing ??= opening.then((caption) => caption?.close());
+    return closing;
+  }
+
+  function fail(error: unknown) {
+    if (closed || failure !== undefined) return;
+    failure = error ?? new Error('桌面歌词窗口不可用');
+    pending = undefined;
+    stopActions?.();
+    stopActions = undefined;
+    actionListeners.clear();
+    for (const listener of [...listeners]) {
+      try {
+        listener(failure);
+      } catch (cause) {
+        console.error(cause);
+      }
+    }
+    void closeNative().catch(() => {});
+  }
+
+  function assertAvailable() {
+    if (closed) throw new Error('桌面歌词窗口已卸载');
+    if (failure !== undefined) throw failure;
+  }
+
+  function flush() {
+    flushing ??= (async () => {
+      const caption = await opening;
+      while (!closed && caption && failure === undefined && pending !== undefined) {
+        const text = pending;
+        pending = undefined;
+        try {
+          await caption.set(text);
+        } catch (error) {
+          fail(error);
+        }
+      }
+    })().finally(() => {
+      flushing = undefined;
+      if (!closed && failure === undefined && pending !== undefined) flush();
+    });
+    return flushing;
+  }
+
+  function clipText(text: string) {
+    return text.length > MAX_CAPTION_LENGTH
+      ? text.slice(0, MAX_CAPTION_LENGTH).replace(/[\uD800-\uDBFF]$/, '')
+      : text;
+  }
+
+  function clipContent(content: CaptionValue | null): CaptionValue | null {
+    if (content === null) return null;
+    if (typeof content === 'string') return clipText(content);
+    const lines = content.lines.map((line) => ({
+      ...line,
+      text: clipText(line.text),
+    })) as CaptionContent['lines'];
+    return { ...content, lines };
+  }
+
+  async function write(content: CaptionValue | null) {
+    assertAvailable();
+    pending = clipContent(content);
+    do {
+      await flush();
+      assertAvailable();
+    } while (flushing);
+  }
 
   return {
-    set(text) {
-      if (closed) return;
-      latest = text;
-      if (scope) void bridge.caption(scope, text).catch(() => {});
+    set(content) {
+      if (!closed && failure === undefined) void write(content).catch(() => {});
     },
-    async close() {
-      if (closed) return;
+    write,
+    close() {
       closed = true;
-      await opening;
-      if (scope) await bridge.close(scope).catch(() => {});
+      pending = undefined;
+      stopActions?.();
+      stopActions = undefined;
+      actionListeners.clear();
+      listeners.clear();
+      return closeNative();
+    },
+    isAvailable: () => !closed && failure === undefined,
+    onError(listener) {
+      listeners.add(listener);
+      if (failure !== undefined) listener(failure);
+      return () => listeners.delete(listener);
+    },
+    onAction(listener) {
+      actionListeners.add(listener);
+      return () => actionListeners.delete(listener);
     },
   };
 }
