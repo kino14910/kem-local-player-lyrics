@@ -11,5 +11,5 @@
 		"skipLibCheck": true,
 		"types": ["svelte", "vite/client", "node"]
 	},
-	"include": ["src", "examples", "packages/plugin-api/src", "vite.config.ts"]
+	"include": ["src", "examples", "vite.config.ts"]
 }
