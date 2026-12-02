@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readdir, readFile } from 'node:fs/promises';
 import { parseSync } from 'vite';
-import manifest from '../package.json' with { type: 'json' };
+import pkg from '../package.json' with { type: 'json' };
+import manifest from '../manifest.json' with { type: 'json' };
 
 const root = new URL('../dist/', import.meta.url);
 const shared = new Set([
@@ -14,12 +15,17 @@ const shared = new Set([
 ]);
 
 test('installs independently of any specific playback plugin ID', () => {
-  assert.equal(manifest.kem.id, 'local-lyrics');
-  assert.equal(manifest.kem.apiVersion, 1);
-  assert.equal(manifest.kem.host, './host.mjs');
-  assert.equal(manifest.kem.client.requires, undefined);
-  assert.ok(manifest.files.includes('dist/') && manifest.files.includes('host.mjs'));
-  assert.deepEqual(manifest.dependencies ?? {}, {});
+  assert.equal(manifest.id, 'local-lyrics');
+  assert.equal(manifest.apiVersion, 1);
+  assert.equal(manifest.host, './host.mjs');
+  assert.equal(manifest.client.requires, undefined);
+  assert.ok(
+    pkg.files.includes('dist/') &&
+      pkg.files.includes('host.mjs') &&
+      pkg.files.includes('manifest.json') &&
+      pkg.files.includes('config.json'),
+  );
+  assert.deepEqual(pkg.dependencies ?? {}, {});
 });
 
 test('ships one ESM entry with only KEM-shared bare imports', async () => {
