@@ -1,0 +1,14 @@
+{
+	"id": "local-lyrics",
+	"apiVersion": 1,
+	"host": "./host.mjs",
+	"title": "本地歌词",
+	"description": "为本地播放器提供 LRC / SYLT / USLT 歌词与桌面歌词",
+	"category": "media",
+	"tags": ["lyrics", "music", "lrc", "subtitle"],
+	"client": {
+		"root": "./dist",
+		"entry": "./client.js",
+		"label": "歌词"
+	}
+}

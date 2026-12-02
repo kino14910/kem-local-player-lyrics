@@ -7,78 +7,13 @@
 	"packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0",
 	"files": [
 		"dist/",
-		"host.mjs"
+		"host.mjs",
+		"manifest.json",
+		"config.json"
 	],
 	"kem": {
-		"id": "local-lyrics",
-		"apiVersion": 1,
-		"title": "本地歌词",
-		"description": "为本地播放器提供 LRC / SYLT / USLT 歌词与桌面歌词",
-		"category": "media",
-		"host": "./host.mjs",
-		"tags": [
-			"lyrics",
-			"music",
-			"lrc",
-			"subtitle"
-		],
-		"client": {
-			"root": "./dist",
-			"entry": "./client.js",
-			"label": "歌词"
-		},
-		"configuration": {
-			"local-lyrics.offsetSeconds": {
-				"type": "number",
-				"default": 0,
-				"minimum": -30,
-				"maximum": 30,
-				"step": 0.1,
-				"title": "歌词偏移（秒）",
-				"description": "正值让歌词延后，负值让歌词提前"
-			},
-			"local-lyrics.desktopCaption": {
-				"type": "boolean",
-				"default": true,
-				"clientControlled": true,
-				"title": "桌面歌词",
-				"description": "在桌面浮窗中显示当前歌词行"
-			},
-			"local-lyrics.lineMode": {
-				"type": "string",
-				"enum": [
-					"单行",
-					"双行"
-				],
-				"default": "单行",
-				"title": "歌词行数",
-				"description": "单行只显示当前歌词；双行同时显示当前歌词与下一句"
-			},
-			"local-lyrics.captionLayout": {
-				"type": "string",
-				"enum": [
-					"居中",
-					"左对齐",
-					"右对齐",
-					"左右分离"
-				],
-				"default": "居中",
-				"title": "歌词对齐方式",
-				"description": "居中、左对齐与右对齐适用于单行和双行；左右分离时当前句在左、下一句在右（仅双行）"
-			},
-			"local-lyrics.dimNextLine": {
-				"type": "boolean",
-				"default": true,
-				"title": "降低下一句亮度",
-				"description": "双行模式下弱化辅助行的亮度"
-			},
-			"local-lyrics.shrinkNextLine": {
-				"type": "boolean",
-				"default": true,
-				"title": "缩小下一句字号",
-				"description": "双行模式下用更小的字号显示辅助行"
-			}
-		}
+		"manifest": "./manifest.json",
+		"configuration": "./config.json"
 	},
 	"scripts": {
 		"dev": "vite build --watch",
