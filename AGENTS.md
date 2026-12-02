@@ -34,7 +34,7 @@ After completing the code, ask the user if they want a playground link. Only cal
 
 ## 本仓库约定
 
-- 本仓库是 **KEM 独立歌词插件**（`kem.id: local-lyrics`），只通过 `player` / `lyrics` / `librarySource` 三个公开服务与 `kem-local-player` 通信。**不要**引入对播放器仓库源码的路径依赖（`../../src/...` 之类）。
+- 本仓库是 **KEM 独立歌词插件**（`manifest.json` 的 `id: local-lyrics`），只通过 `player` / `lyrics` / `librarySource` 三个公开服务与 `kem-local-player` 通信。**不要**引入对播放器仓库源码的路径依赖（`../../src/...` 之类）。
 - `packages/plugin-api` 是 `@kem/plugin-api` 的**手工同步副本**（仅类型）。改动播放器公开契约后必须同步此副本，并重跑 `pnpm run check` 与 `pnpm test`。
 - 测试替身统一放在 `tests/host-fixture.mjs`，只按公开契约实现，不要在测试里复制播放器内部逻辑。
 - 歌词时间单位统一为**秒**；偏移遵循 `displayTime = line.at + document.offsetSeconds + userOffsetSeconds`。

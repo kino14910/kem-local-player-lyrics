@@ -1,6 +1,6 @@
 # kem-local-player-lyrics
 
-KEM 独立歌词插件（`kem.id: local-lyrics`）。为 [kem-local-player](https://github.com/kino14910/kem-local-player) 提供 LRC / SYLT / USLT 歌词解析、歌词同步与桌面歌词。
+KEM 独立歌词插件（`manifest.json` 的 `id: local-lyrics`）。为 [kem-local-player](https://github.com/kino14910/kem-local-player) 提供 LRC / SYLT / USLT 歌词解析、歌词同步与桌面歌词。
 
 插件消费公开的 Cordis 服务。`player` 和 `lyrics` 是播放器必需服务，`librarySource` 和 `footerActions` 可选。KEM 提供托盘、设置、快照和 `desktop` 服务。歌词插件可以独立构建、测试和打包。
 
@@ -11,7 +11,7 @@ KEM 独立歌词插件（`kem.id: local-lyrics`）。为 [kem-local-player](http
 | 托盘开关 | `src/client.ts` + `ctx.tray` | checkbox 项，点击统一调用 `DesktopLyricsApi.toggle()` |
 | 设置绑定 | `src/client.ts` + `ctx.settingBindings` | `clientControlled` 设置项调用同一个开关 API |
 | 歌词来源 | `src/lyrics/` | LRC sidecar、内嵌 SYLT、内嵌 USLT 三个 Provider |
-| 插件设置 | `package.json` 的 `kem.configuration` + `src/settings.ts` | 歌词偏移、桌面歌词开关、单/双行、双行布局与下一句样式（持久化键不变） |
+| 插件设置 | `config.json` + `src/settings.ts` | 歌词偏移、桌面歌词开关、单/双行、双行布局与下一句样式（持久化键不变） |
 
 ## 依赖关系
 

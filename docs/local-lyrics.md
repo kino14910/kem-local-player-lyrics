@@ -1,6 +1,6 @@
 # local-lyrics 独立插件
 
-本仓库是独立的 KEM 客户端插件（`kem.id: local-lyrics`），负责歌词解析、Provider 注册、同步和桌面 Caption。它通过 Cordis 公开服务访问播放和歌词能力。
+本仓库是独立的 KEM 客户端插件（`manifest.json` 的 `id: local-lyrics`），负责歌词解析、Provider 注册、同步和桌面 Caption。它通过 Cordis 公开服务访问播放和歌词能力。
 
 ## 1. 目录与依赖
 
