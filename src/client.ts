@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ClientServices, SettingBinding, TrayItem } from '@kem/client-api';
 import type { FooterAction, FooterActionsApi, LibrarySourceApi } from '@kem/plugin-api';
 import LyricsIcon from './LyricsIcon.svelte';
+import LyricsIconActive from './LyricsIconActive.svelte';
 import { activateLyricsPlugin, registerLocalProviders, type LyricsPluginHost } from './plugin.ts';
 import { openDesktopCaption } from './desktop-caption.ts';
 import { createDesktopLyricsApi } from './desktop-lyrics.ts';
@@ -133,10 +134,10 @@ export default {
         label: state.enabled ? '隐藏桌面歌词' : '显示桌面歌词',
         pressed: state.enabled,
         visible: state.available,
+        icon: state.enabled ? LyricsIconActive : LyricsIcon,
       });
       const action: FooterAction = {
         id: 'local-lyrics.desktop',
-        icon: LyricsIcon,
         order: 0,
         onClick: () => desktopLyrics.toggle(),
         ...project(desktopLyrics.getState()),
