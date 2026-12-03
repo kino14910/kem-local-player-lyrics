@@ -1,6 +1,6 @@
 {
 	"name": "kem-local-player-lyrics",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"private": true,
 	"description": "KEM 独立歌词插件：LRC / SYLT / USLT 解析、歌词同步与桌面歌词",
 	"type": "module",

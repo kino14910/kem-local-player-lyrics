@@ -14,11 +14,11 @@ const shared = new Set([
   'svelte/reactivity',
 ]);
 
-test('installs independently of any specific playback plugin ID', () => {
+test('declares the local-player client prerequisite', () => {
   assert.equal(manifest.id, 'local-lyrics');
   assert.equal(manifest.apiVersion, 1);
   assert.equal(manifest.host, './host.mjs');
-  assert.equal(manifest.client.requires, undefined);
+  assert.deepEqual(manifest.client.requires, ['local-player']);
   assert.ok(
     pkg.files.includes('dist/') &&
       pkg.files.includes('host.mjs') &&
