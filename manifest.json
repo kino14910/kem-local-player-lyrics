@@ -9,6 +9,7 @@
 	"client": {
 		"root": "./dist",
 		"entry": "./client.js",
-		"label": "歌词"
+		"label": "歌词",
+		"requires": ["local-player"]
 	}
 }
